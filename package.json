@@ -12,7 +12,7 @@
     "test:front": "npm test --prefix frontend",
     "test": "npm run test:back && npm run test:front",
     "build:front": "npm run build --prefix frontend",
-    "arcep:update": "npm run arcep:update --prefix backend"
+    "arcep:update": "node backend/scripts/arcepUpdate.js"
   },
   "devDependencies": {
     "concurrently": "^9.0.0"

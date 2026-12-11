@@ -35,6 +35,38 @@ test("index uses exact CE codes and range boundaries without approximate matchin
   assert.equal(findArcepRange(ranges, "0610000001").entityName, null);
 });
 
+test("index rejects impossible dates, duplicate ranges, and overlapping ranges", () => {
+  const entities = [{ CODE_OPERATEUR: "ABCD", IDENTITE_OPERATEUR: "Entité officielle" }];
+  const row = (start, end, date = "01/01/2020") => ({
+    EZABPQM: "06000", Tranche_Debut: start, Tranche_Fin: end,
+    Mnémo: "ABCD", Territoire: "Métropole", Date_Attribution: date,
+  });
+
+  assert.throws(() => buildArcepIndex([row("0600000000", "0600000099", "31/02/2020")], entities), /champ obligatoire invalide/);
+  assert.throws(() => buildArcepIndex([{
+    ...row("0600000000", "0600000099"), EZABPQM: "  ",
+  }], entities), /champ obligatoire invalide/);
+  assert.throws(() => buildArcepIndex([row("0600000000", "0600000099")], [
+    ...entities, { CODE_OPERATEUR: "ABCD", IDENTITE_OPERATEUR: "Autre entité" },
+  ]), /code dupliqué/);
+  assert.throws(() => buildArcepIndex([
+    row("0600000000", "0600000099"), row("0600000000", "0600000099"),
+  ], entities), /dupliquées ou chevauchantes/);
+  assert.throws(() => buildArcepIndex([
+    row("0600000000", "0600000099"), row("0600000050", "0600000149"),
+  ], entities), /dupliquées ou chevauchantes/);
+});
+
+test("index accepts leap days only in calendar-valid leap years", () => {
+  const entities = [{ CODE_OPERATEUR: "ABCD", IDENTITE_OPERATEUR: "Entité officielle" }];
+  const row = (date) => ({
+    EZABPQM: "06000", Tranche_Debut: "0600000000", Tranche_Fin: "0600000099", Mnémo: "ABCD",
+    Territoire: "Métropole", Date_Attribution: date,
+  });
+  assert.equal(buildArcepIndex([row("29/02/2020")], entities).ranges.length, 1);
+  assert.throws(() => buildArcepIndex([row("29/02/2021")], entities), /champ obligatoire invalide/);
+});
+
 test("downloaded ARCEP snapshots match their provenance hashes and active counts", async () => {
   const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../src/data/arcep");
   const metadata = JSON.parse(await fs.readFile(path.join(projectRoot, "metadata.json"), "utf8"));
@@ -43,7 +75,12 @@ test("downloaded ARCEP snapshots match their provenance hashes and active counts
   for (const key of ["MAJNUM", "IDENTIFIANTS_CE"]) {
     const source = metadata.sources[key];
     const raw = await fs.readFile(path.join(projectRoot, source.rawFile));
-    assert.equal(createHash("sha256").update(raw).digest("hex"), source.sha256);
+    const rawHash = createHash("sha256").update(raw).digest("hex");
+    const normalizedLineEndingHash = createHash("sha256")
+      .update(Buffer.from(raw.toString("latin1").replace(/\r\n/g, "\n"), "latin1"))
+      .digest("hex");
+    assert.ok(rawHash === source.sha256 || normalizedLineEndingHash === source.sha256,
+      `${key} source hash must match either the source bytes or the Git-normalized CRLF checkout`);
   }
   assert.ok(metadata.counts.entities > 0);
   assert.equal(metadata.counts.exactEntityMatches, metadata.counts.allocations);

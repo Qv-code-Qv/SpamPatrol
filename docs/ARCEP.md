@@ -55,9 +55,21 @@ Depuis la racine du dépôt :
 npm run arcep:update
 ```
 
-Le script n’accepte que des URL HTTPS sur `extranet.arcep.fr`, applique un délai maximal de 30 secondes et une limite de taille par fichier, vérifie les colonnes, le format et les incohérences, calcule SHA-256, puis publie l’index et les métadonnées. Il utilise des instantanés nommés par empreinte sous `raw/` (jamais modifiés) et des index versionnés sous `processed/`. `metadata.json` est le pointeur actif, écrit en dernier : les requêtes voient donc l’ancienne version tant que la nouvelle paire de sources et son index n’ont pas tous été validés. Des fichiers orphelins en cas d’échec restent inactifs et peuvent être conservés pour diagnostic.
+Le script reste un import manuel : aucune tâche automatique n’est installée. Une première exécution de `npm run arcep:update` télécharge les deux CSV complets depuis des URL HTTPS limitées à `extranet.arcep.fr`. Les réponses sont limitées à 30 secondes et à 8 Mio pour MAJNUM / 2 Mio pour Identifiants CE. Le parsing Windows-1252/point-virgule vérifie les colonnes, les valeurs obligatoires, les dates calendaires, les doublons CE, les bornes, le tri et les chevauchements de plages; les nombres de lignes doivent correspondre à l’index produit.
 
-Les deux sources étant des exports complets, une exécution hebdomadaire est raisonnable ; l’ARCEP indique que MAJNUM est mis à jour après les réunions de son collège, et que le référentiel CE est hebdomadaire. Le script ne remplace rien si les SHA-256 n’ont pas changé.
+Les octets téléchargés sont identifiés par SHA-256. Si la génération active existe et que les empreintes diffèrent, le script compare aussi les nombres d’enregistrements, les correspondances CE et les distributions par territoire, code et année. **Toute génération différente exige une confirmation explicite**, sans seuil arbitraire : la première exécution affiche la génération candidate et les écarts, sans l’activer. Après examen, relancer avec l’empreinte candidate exacte :
+
+```sh
+npm run arcep:update -- --confirm-generation=EMPREINTE_MAJNUM-EMPREINTE_CE
+```
+
+L’argument est lié aux deux empreintes et une source ayant changé entre les deux exécutions ne sera pas activée par cette confirmation. Une génération inchangée n’est pas réécrite; une date trouvée dans la page de provenance peut être mise à jour séparément. La date de fiche n’est pas une preuve de modification du CSV, et aucune date de dernière vérification n’est conservée. L’indisponibilité d’une page de provenance n’empêche pas l’import des CSV; la date est absente dans les métadonnées d’une nouvelle génération, tandis qu’une génération inchangée conserve sa valeur existante.
+
+Avant toute publication, chaque CSV et l’index sont écrits dans un temporaire unique, relus et contrôlés. Les fichiers versionnés sont publiés sans écrasement par lien de fichier; une destination déjà présente doit correspondre octet pour octet et passer les validations, sinon l’opération échoue. Un verrou exclusif empêche deux imports concurrents. Les temporaires abandonnés aux noms propres au script sont supprimés après acquisition de ce verrou. Le verrou est retiré à la fin normale; s’il persiste après un arrêt brutal, vérifier qu’aucun import ne tourne avant de le supprimer manuellement.
+
+`metadata.json` est écrit dans un temporaire vérifié puis renommé en dernier. Tant que ce pointeur n’a pas été remplacé, l’ancienne génération demeure active. Un échec de renommage ne supprime pas l’ancien pointeur; des fichiers versionnés devenus orphelins après un échec restent inactifs et ne sont pas supprimés automatiquement. Si le système de fichiers ne prend pas en charge les liens nécessaires ou refuse le renommage, l’import s’arrête sans activer la nouvelle génération. Le remplacement a été testé sur le poste Windows avec des répertoires temporaires; les coupures d’alimentation et les systèmes de fichiers de production restent à valider.
+
+Les distributions comparées servent de garde-fou de revue; une confirmation humaine ne prouve pas l’exhaustivité de l’export. Le projet ne définit pas de seuil de variation externe ni de signature officielle. Les deux sources étant des exports complets, une exécution manuelle régulière peut être décidée séparément ; aucune fréquence automatique n’est configurée.
 
 ## Limites
 

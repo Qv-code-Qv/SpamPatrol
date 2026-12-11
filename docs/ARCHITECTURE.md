@@ -31,6 +31,16 @@ L’instantané actif contient MAJNUM et Identifiants CE. Le traitement transfor
 
 Une seule génération traitée est présente actuellement dans le dépôt. Les empreintes permettent d’identifier les fichiers locaux, mais l’instantané unique ne permet pas une analyse d’évolution historique.
 
+## Import ARCEP manuel
+
+`npm run arcep:update` est l’unique déclencheur du téléchargement et de l’import; le démarrage du serveur et les routes ne contactent pas l’ARCEP. Le script CLI délègue au moteur testable `runArcepUpdate`, dont le module peut être importé sans requête réseau. Les tests injectent transport et système de fichiers et utilisent des répertoires temporaires.
+
+Chaque source CSV est limitée en taille et délai, téléchargée en HTTPS depuis l’hôte autorisé, parsée, validée et identifiée par SHA-256. Les lignes sont contrôlées pour les champs requis, la validité calendaire, les doublons CE, les bornes, le tri et les chevauchements de plages. Le nombre de lignes est comparé aux objets construits. La génération active est validée avant comparaison; les volumes, correspondances CE et distributions par territoire, code et année servent à exposer les écarts. Toute nouvelle génération face à un snapshot actif requiert une confirmation CLI liée aux deux empreintes exactes, et donc à la version examinée. Ce garde-fou ne prouve pas l’exhaustivité d’une source.
+
+Les CSV et index candidats sont vérifiés dans des fichiers temporaires uniques, puis publiés par liens sans écraser les chemins versionnés. Un fichier versionné préexistant est réutilisé seulement après comparaison octet pour octet et validation; un fichier corrompu bloque l’import. Un verrou exclut les imports simultanés. Les métadonnées sont préparées et vérifiées en dernier, puis `metadata.json` est remplacé par renommage; si cette étape échoue, l’ancienne génération reste le pointeur actif. Des artefacts immuables éventuellement publiés avant l’échec peuvent rester orphelins. Les temporaires reconnus sont nettoyés sous verrou; un verrou laissé par un arrêt brutal demande un contrôle manuel avant suppression.
+
+La date éventuelle extraite d’une page de provenance est une information de cette page, pas un marqueur vérifié des octets CSV. Les téléchargements CSV sont comparés par contenu; aucun ETag, Last-Modified, horodatage de dernière récupération ou planificateur n’est présent. Une page de provenance inaccessible n’empêche pas l’intégration des CSV et peut laisser la date vide pour une nouvelle génération. Le support pratique des liens/renommages dépend du système de fichiers et doit être vérifié pour tout déploiement différent du poste Windows testé.
+
 ## Architecture cible du Dashboard
 
 Le total des enregistrements et les répartitions par territoire, code d’attribution et année de date d’attribution sont implémentés dans l’API et le Dashboard. Cette dernière répartition classe les ressources présentes selon leur date enregistrée; elle ne mesure ni le total des attributions effectuées chaque année ni une évolution historique. L’historique nécessite plusieurs instantanés datés et comparables.
